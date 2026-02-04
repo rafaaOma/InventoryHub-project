@@ -1,0 +1,97 @@
+@page "/fetchproducts"
+@inject HttpClient Http
+@using System.Net.Http.Json
+<h3>Product List</h3>
+
+@if (isLoading)
+{
+    <p>Loading...</p>
+}
+else if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <p style="color:red">@errorMessage</p>
+}
+else if (products is { Length: > 0 })
+{
+    <ul>
+        @foreach (var product in products)
+        {
+            <li>@product.Name - $@product.Price</li>
+        }
+    </ul>
+}
+else
+{
+    <p>No products found.</p>
+}
+
+
+@code {
+    private Product[]? products;
+    private bool isLoading = true;
+    private string? errorMessage;
+    protected override async Task OnInitializedAsync()
+    {
+          await LoadProductsAsync();// API call is executed once during component initialization to avoid redundant requests, optimizing performance with copilot.
+    }
+    // Refactored API logic into a single reusable method (LoadProductsAsync) to avoid code duplication and improve readability and maintainability.
+    private async Task LoadProductsAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5)); //Timeout
+
+        try
+        {
+         var response = await Http.GetAsync(
+        "http://localhost:5124/api/productlist",
+        cts.Token
+        );
+
+        response.EnsureSuccessStatusCode();
+
+        var json = await response.Content.ReadAsStringAsync(cts.Token);
+
+       var options = new System.Text.Json.JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
+        products = System.Text.Json.JsonSerializer.Deserialize<Product[]>(json, options);//deserialize json 
+
+
+            if (products is null)
+            {
+                errorMessage = "Invalid API response: no data returned.";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            errorMessage = "Request timed out (took too long).";
+        }
+        catch (HttpRequestException ex)
+        {
+            errorMessage = $"Network/API error: {ex.Message}";
+        }
+        catch (NotSupportedException)
+        {
+            errorMessage = "Invalid API response: unsupported content type.";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            errorMessage = "Invalid API response: JSON could not be parsed.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+    public class Product
+    {
+        public int Id { get; set; }
+        public string Name { get; set; }= string.Empty;
+        public double Price { get; set; }
+        public int Stock { get; set; }
+    }
+}
